@@ -55,7 +55,7 @@
     header .hb { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font-size: 12px; line-height: 1; white-space: nowrap; border-radius: 8px; font-weight: 600; }
     header .hseg { min-height: 28px; padding: 0 10px; }
     header #paintUnitSelect { min-height: 28px; padding-top: 0; padding-bottom: 0; }
-    header #undoBtn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+    header #undoBtn, header #redoBtn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
     .palette-toggle.pal-active, .palette-toggle.pal-active:hover { background: #f59e0b !important; border-color: #fde68a !important; color: #1c1917 !important; box-shadow: 0 0 0 2px rgba(251,191,36,.6); }
     .palette-toggle .pal-sel { display: none; margin-left: auto; margin-right: 6px; font-size: 11px; font-weight: 800; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .palette-toggle.pal-active .pal-sel { display: inline; }
@@ -104,7 +104,7 @@
       #subToolbar #zoomResetBtn { display: none !important; }
       header { row-gap: 2px !important; padding: 2px 4px !important; }
       header button, header label, header select { font-size: 10px !important; padding: 4px 6px !important; }
-      header #undoBtn { padding: 4px !important; }
+      header #undoBtn, header #redoBtn { padding: 4px !important; }
       header .w-px { display: none !important; }
       #modeSelectPointerBtn { margin: 0; }
       header > div:last-child > div.rounded-lg.p-0\.5 { order: 5; }
@@ -174,10 +174,10 @@
       <div>
         <h1 class="font-bold text-sm sm:text-base text-white tracking-wide flex items-center gap-2 whitespace-nowrap">
           住宅間取り作成トレーニング <span class="bg-indigo-500/20 text-indigo-400 text-xs px-2 py-0.5 rounded border border-indigo-500/30 font-semibold">Pro v3.0</span>
-          <span id="updateBadge" class="hidden min-[1600px]:inline text-[10px] text-amber-300 whitespace-nowrap font-normal">更新版（2026年11月19日更新）</span>
+          <span id="updateBadge" class="hidden min-[1600px]:inline text-[10px] text-amber-300 whitespace-nowrap font-normal">更新版（2026年11月26日更新）</span>
           <span id="moduleBadge" class="bg-emerald-500/15 text-emerald-300 text-[10px] sm:text-xs px-2 py-0.5 rounded border border-emerald-500/30 font-semibold whitespace-nowrap">尺モジュール 910mm</span>
         </h1>
-        <div class="hidden sm:block min-[1600px]:hidden text-[10px] leading-tight text-amber-300 whitespace-nowrap">更新版（2026年11月19日更新）</div>
+        <div class="hidden sm:block min-[1600px]:hidden text-[10px] leading-tight text-amber-300 whitespace-nowrap">更新版（2026年11月26日更新）</div>
       </div>
     </div>
 
@@ -218,6 +218,9 @@
 
       <button id="undoBtn" class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition disabled:opacity-30 disabled:hover:bg-transparent" title="元に戻す" disabled>
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+      </button>
+      <button id="redoBtn" class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition disabled:opacity-30 disabled:hover:bg-transparent" title="進む(戻りすぎたときにやり直す)" disabled>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/></svg>
       </button>
 
       <div class="h-4 w-px bg-slate-800 mx-1"></div>
@@ -6279,8 +6282,9 @@
       if (modal) modal.classList.add("hidden");
     }
 
-    function saveHistory() {
-      const snapshot = JSON.stringify({
+    let redoHistory = [];
+    function snapshotNow() {
+      return JSON.stringify({
         rooms: appState.rooms,
         fittings: appState.fittings,
         flowLines: appState.flowLines,
@@ -6289,33 +6293,53 @@
         removedWalls: appState.removedWalls,
         site: appState.site
       });
-      appState.history.push(snapshot);
-      if (appState.history.length > 30) appState.history.shift();
-
+    }
+    function updateUndoRedoButtons() {
       const undoBtn = document.getElementById("undoBtn");
       if (undoBtn) undoBtn.disabled = appState.history.length === 0;
+      const redoBtn = document.getElementById("redoBtn");
+      if (redoBtn) redoBtn.disabled = redoHistory.length === 0;
+    }
+    function restoreSnapshot(snapshot) {
+      const data = JSON.parse(snapshot);
+      appState.rooms = data.rooms || [];
+      appState.fittings = data.fittings || [];
+      appState.equipment = data.equipment || [];
+      appState.flowLines = data.flowLines || [];
+      appState.extraWalls = data.extraWalls || [];
+      appState.removedWalls = data.removedWalls || [];
+      if (data.site) appState.site = normalizeSite(data.site);
+      appState.selectedRoomId = null;
+      appState.selectedFittingId = null;
+      appState.selectedEquipmentId = null;
+      render();
+    }
+
+    function saveHistory() {
+      appState.history.push(snapshotNow());
+      if (appState.history.length > 30) appState.history.shift();
+      redoHistory = [];
+      updateUndoRedoButtons();
     }
 
     function undo() {
       if (appState.history.length === 0) return;
       const snapshot = appState.history.pop();
       if (snapshot) {
-        const data = JSON.parse(snapshot);
-        appState.rooms = data.rooms || [];
-        appState.fittings = data.fittings || [];
-        appState.equipment = data.equipment || [];
-        appState.flowLines = data.flowLines || [];
-        appState.extraWalls = data.extraWalls || [];
-        appState.removedWalls = data.removedWalls || [];
-        if (data.site) appState.site = normalizeSite(data.site);
-        appState.selectedRoomId = null;
-        appState.selectedFittingId = null;
-        appState.selectedEquipmentId = null;
-        render();
+        redoHistory.push(snapshotNow());
+        restoreSnapshot(snapshot);
         showToast("操作を元に戻しました", "↩️");
       }
-      const undoBtn = document.getElementById("undoBtn");
-      if (undoBtn) undoBtn.disabled = appState.history.length === 0;
+      updateUndoRedoButtons();
+    }
+
+    function redo() {
+      if (redoHistory.length === 0) return;
+      const snapshot = redoHistory.pop();
+      appState.history.push(snapshotNow());
+      restoreSnapshot(snapshot);
+      showToast("操作をやり直しました", "↪️");
+      updateUndoRedoButtons();
     }
 
     function exportJson() {
@@ -8342,6 +8366,8 @@
 
       const undoBtn = document.getElementById("undoBtn");
       if (undoBtn) undoBtn.addEventListener("click", undo);
+      const redoBtn = document.getElementById("redoBtn");
+      if (redoBtn) redoBtn.addEventListener("click", redo);
 
       const exportJsonBtn = document.getElementById("exportJsonBtn");
       if (exportJsonBtn) exportJsonBtn.addEventListener("click", exportJson);
